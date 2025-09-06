@@ -1,0 +1,198 @@
+openapi: 3.0.3
+info:
+  title: Realtime Leaderboard API
+  version: 1.0.0
+  description: >
+    NestJS module for secure score updates and live top-10 leaderboard.
+servers:
+  - url: https://api.example.com
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKey:
+      name: X-Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+      description: Unique key per action (used for at-most-once semantics).
+    Signature:
+      name: X-Signature
+      in: header
+      required: true
+      schema: { type: string }
+      description: base64(hmac_sha256(secret, signing_string))
+    Timestamp:
+      name: X-Timestamp
+      in: header
+      required: true
+      schema: { type: string, pattern: "^[0-9]{13}$" }
+      description: Unix time in milliseconds (±2 minutes skew).
+    Nonce:
+      name: X-Nonce
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+      description: Unique per request to prevent replay.
+
+  schemas:
+    CreateScoreEventRequest:
+      type: object
+      required: [actionId, userId, source, actionType]
+      properties:
+        actionId: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        source: { type: string, enum: [game, quest, referral, other] }
+        actionType: { type: string, example: win_match }
+        metadata:
+          type: object
+          additionalProperties: true
+      example:
+        actionId: c1f3f4b4-5fd0-4f45-a510-7d2ad0f2e7a7
+        userId: 7d5a0f3a-0f6b-4ff7-8e3f-7b8a9aa42f8b
+        source: game
+        actionType: win_match
+        metadata: { matchId: "M-12345", map: "desert" }
+
+    ScoreEventApplied:
+      type: object
+      required: [userId, newScore, appliedDelta, leaderboardRank, updatedAt]
+      properties:
+        userId: { type: string, format: uuid }
+        newScore: { type: integer }
+        appliedDelta: { type: integer }
+        leaderboardRank: { type: integer, minimum: 1 }
+        updatedAt: { type: string, format: date-time }
+
+    LeaderboardItem:
+      type: object
+      required: [userId, displayName, score, rank]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        score: { type: integer }
+        rank: { type: integer }
+
+    LeaderboardResponse:
+      type: object
+      required: [items, generatedAt]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/LeaderboardItem" }
+        generatedAt: { type: string, format: date-time }
+
+    UserScoreResponse:
+      type: object
+      required: [userId, displayName, score, rank, updatedAt]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        score: { type: integer }
+        rank: { type: integer }
+        updatedAt: { type: string, format: date-time }
+
+    Error:
+      type: object
+      properties:
+        message: { type: string }
+        code: { type: string }
+      example:
+        message: invalid signature
+        code: SIGNATURE_INVALID
+
+paths:
+  /v1/score-events:
+    post:
+      summary: Apply a score change for a completed action
+      description: >
+        Server computes the delta by rule; client cannot send delta.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Signature"
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Nonce"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateScoreEventRequest" }
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScoreEventApplied" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: Forbidden (signature, replay, quota)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Idempotency conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: Unprocessable (invalid actionType)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/leaderboard/top:
+    get:
+      summary: Get top N users (default 10)
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
+      responses:
+        "200":
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeaderboardResponse" }
+
+  /v1/users/{id}/score:
+    get:
+      summary: Get a user's score and rank
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Score and rank
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserScoreResponse" }
+        "404": { description: Not found }
+
+  /v1/leaderboard/stream:
+    get:
+      summary: Server-Sent Events stream for live leaderboard updates
+      description: Emits `leaderboard.updated` events whenever top-10 changes.
+      responses:
+        "200":
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                event: leaderboard.updated
+                data: {"items":[{"userId":"a1","displayName":"Alice","score":100,"rank":1}],"version":42}

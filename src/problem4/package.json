@@ -1,0 +1,34 @@
+{
+  "name": "problem4-three-ways-sum",
+  "version": "1.0.0",
+  "description": "Three different implementations of sum_to_n function with comprehensive testing",
+  "main": "test-runner.js",
+  "scripts": {
+    "test": "node test-runner.js",
+    "demo": "node demo.js",
+    "test:ts": "node run-ts.js",
+    "benchmark": "node test-runner.js",
+    "start": "node run-all.js",
+    "quick": "node demo.js",
+    "full": "node test-runner.js"
+  },
+  "keywords": [
+    "algorithm",
+    "testing",
+    "performance",
+    "typescript",
+    "javascript",
+    "interview",
+    "coding-challenge"
+  ],
+  "author": "99Tech Code Challenge",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "ts-node": "^10.9.0"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}
